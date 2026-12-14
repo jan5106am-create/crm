@@ -72,7 +72,6 @@ button.b.sec{background:#eef2f8;color:#1d2433}
   <button type="submit" id="lgB">Войти</button>
   <p class="hint">Данные загружаются только после входа. Кнопка «Выйти» вверху завершает работу и стирает данные с этого устройства.</p>
 </form></div>
-<div id="fidO" role="dialog" aria-modal="true" aria-labelledby="fidOT"><div class="lbox"><svg class="fico" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8V6a3 3 0 0 1 3-3h2M16 3h2a3 3 0 0 1 3 3v2M21 16v2a3 3 0 0 1-3 3h-2M8 21H6a3 3 0 0 1-3-3v-2"/><path d="M9 9.5v1.5M15 9.5v1.5M12 9.5v3.5h-1M9 15.5c.8 1 1.8 1.5 3 1.5s2.2-.5 3-1.5"/></svg><h2 id="fidOT">Подключить Face ID?</h2><p id="fidOP">В следующий раз CRM откроется по Face ID, без ввода пароля. Вход по логину и паролю останется доступен.</p><div class="perr" id="fidOE" role="alert"></div><button type="button" id="fidYes">Подключить Face ID</button><button type="button" class="sec" id="fidLater">Позже</button></div></div>
 <div id="ld" style="display:none"><div class="card"><div class="sp"></div><div id="ldT">Загрузка данных из Google Таблицы…</div><div id="ldS"></div><div id="ldE"></div><button class="b" id="ldR" type="button">Повторить</button></div></div>
 <iframe id="app" title="CRM_Финансы_Табель"></iframe>
 <div id="sv" role="status" aria-live="polite"></div>
@@ -117,7 +116,7 @@ var APP_HTML="<!DOCTYPE html>\n<html lang=\"ru\">\n<head>\n<meta charset=\"UTF-8
 (function(){"use strict";
 var FR=document.getElementById("app"),SV=document.getElementById("sv"),BN=document.getElementById("bn"),LD=document.getElementById("ld"),LW=document.getElementById("lgW");
 function $(id){return document.getElementById(id)}
-function startApp(){FR.onload=function(){FR.style.display="block";LD.style.display="none";hookApp();hookAppActivity()};FR.srcdoc=(typeof appSrc==="string"&&appSrc)||APP_HTML}
+function startApp(){FR.onload=function(){FR.style.display="block";LD.style.display="none";hookApp();hookAppActivity();fidHookMenu()};FR.srcdoc=(typeof appSrc==="string"&&appSrc)||APP_HTML}
 var GS=window.google&&google.script&&google.script.run;
 if(!GS){LD.style.display="flex";startApp();return}
 var LS=window.localStorage,SS=window.sessionStorage,PK="crmsync_pending",RK="crmsync_revs",OK="crmsync_owner",TK="crmsync_token",USESS="tabel_session_v1",AK="crmsync_act",IK="crmsync_idle";
@@ -261,6 +260,8 @@ function applyRemote(){applying=true;status("busy","Обновление…");
   }).catch(function(e){applying=false;if(!isAuth(e))status("ok","✓ Сохранено")})}
 /* правка закончилась (закрыли окно, ушли из поля): применить отложенное через небольшую паузу, чтобы не мешать следующему действию */
 function editEnded(){if(!remotePend)return;clearTimeout(editT);editT=setTimeout(tryAuto,400)}
+function fidHookMenu(){var d=appDoc();if(!d||d.__fidm)return;d.__fidm=1;fidMenu();
+  try{new d.defaultView.MutationObserver(function(){fidMenu()}).observe(d.body,{childList:true,subtree:true})}catch(e){}}
 function hookApp(){var d=appDoc();if(!d||d.__crm64)return;d.__crm64=1;
   d.addEventListener("focusout",editEnded,true);
   d.addEventListener("click",editEnded,true);
@@ -292,6 +293,8 @@ function waitIdle(ms){var t=Date.now();return new Promise(function(ok){(function
 /* ---- v71: вход по Face ID (WebAuthn) на iPhone и других устройствах с биометрией ----
    Face ID только открывает сохранённый на этом устройстве сеанс: пароль нигде не хранится.
    Токен сеанса живёт на сервере до 60 минут без действий и до 12 часов от входа. Если сеанс закончился, нужен один вход по паролю (iOS может подставить его через Face ID из «Паролей»). */
+function fidIOS(){try{var ua=navigator.userAgent||"";return /iPhone|iPad|iPod/.test(ua)||(navigator.platform==="MacIntel"&&navigator.maxTouchPoints>1)}catch(e){return false}}
+var FIOS=fidIOS(),FME=null;/* v72: Face ID только на iPhone/iPad; всплывающее предложение «Подключить Face ID?» убрано */
 var FK="crmfid_v1",FW="crmfid_want",fidSup=false,fidChk=0,fidOfferR=null,fidDone=false,FEXP="Сессия истекла, войдите один раз по паролю, чтобы обновить вход по Face ID.";
 function fidGet(){try{var o=JSON.parse(LS.getItem(FK)||"null");return o&&o.cred&&o.login?o:null}catch(e){return null}}
 function fidSet(o){try{LS.setItem(FK,JSON.stringify(o))}catch(e){}}
@@ -299,11 +302,11 @@ function fidTokenSet(t){var o=fidGet();if(o&&o.token!==(t||"")){o.token=t||"";fi
 function b64u(buf){var u=new Uint8Array(buf),s="";for(var i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return btoa(s).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
 function unb64u(t){t=String(t).replace(/-/g,"+").replace(/_/g,"/");while(t.length%4)t+="=";var s=atob(t),u=new Uint8Array(s.length);for(var i=0;i<s.length;i++)u[i]=s.charCodeAt(i);return u}
 function rnd(n){var u=new Uint8Array(n);crypto.getRandomValues(u);return u}
-function fidDetect(){try{if(!window.isSecureContext||!window.PublicKeyCredential||!navigator.credentials||typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable!=="function")return Promise.resolve(false);
+function fidDetect(){try{if(!FIOS||!window.isSecureContext||!window.PublicKeyCredential||!navigator.credentials||typeof PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable!=="function")return Promise.resolve(false);
   return PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().then(function(v){return !!v},function(){return false})}catch(e){return Promise.resolve(false)}}
 function fidUI(){var o=fidGet(),enr=fidSup&&!!o;
   $("fidBox").classList.toggle("on",enr);
-  $("fidOptW").style.display=fidSup&&!o?"flex":"none";
+  $("fidOptW").style.display="none";fidMenu();
   if(enr){var has=!!o.token;$("fidGo").style.display=has?"flex":"none";
     $("fidNote").textContent=has?"Вход для: "+(o.name||o.login)+". Можно войти и по логину и паролю ниже.":FEXP}}
 /* пока показан вход: тихо проверяем сохранённый токен (проверка не продлевает сеанс). Если сервер его не принял, кнопка заменяется подсказкой */
@@ -327,27 +330,28 @@ $("fidGo").onclick=fidAuth;
 $("fidOff").onclick=function(){var o=fidGet();if(o&&o.token&&o.token!==TOKEN)call("logout",o.token).catch(function(){});try{LS.removeItem(FK)}catch(e){}fidChk++;fidUI();lgMsg("lgE","");lgMsg("lgI","Face ID на этом устройстве отключён.")};
 try{$("fidOpt").checked=LS.getItem(FW)!=="0"}catch(e){}
 $("fidOpt").onchange=function(){try{LS.setItem(FW,$("fidOpt").checked?"1":"0")}catch(e){}};
-/* предложение подключить Face ID после входа по паролю */
-function fidOffer(r){fidOfferR={login:r.login,id:r.id,name:r.name||"",builtin:r.builtin||null};fidDone=false;
-  $("fidOT").textContent="Подключить Face ID?";$("fidOP").textContent="В следующий раз CRM откроется по Face ID, без ввода пароля. Вход по логину и паролю останется доступным.";
-  $("fidOE").textContent="";$("fidOE").classList.remove("on");$("fidYes").textContent="Подключить Face ID";$("fidYes").disabled=false;$("fidLater").style.display="";$("fidO").classList.add("on")}
-$("fidLater").onclick=function(){$("fidO").classList.remove("on");fidOfferR=null};
-$("fidYes").onclick=function(){
-  if(fidDone){$("fidO").classList.remove("on");fidOfferR=null;return}
-  var r=fidOfferR;if(!r)return;$("fidOE").classList.remove("on");$("fidYes").disabled=true;
+/* v72: подключить Face ID можно только вручную, пунктом «Включить вход по Face ID» в меню пользователя (👤 вверху справа). Только iPhone/iPad, без всплывающих окон */
+function fidCanEnroll(){return FIOS&&fidSup&&!fidGet()&&!!TOKEN&&!!started}
+function fidMenu(){var d=appDoc();if(!d)return;var m=d.getElementById("uMenu");if(!m)return;
+  var b=d.getElementById("fidEnB"),can=fidCanEnroll();
+  if(!can){if(b)b.remove();return}
+  if(b)return;
+  b=d.createElement("button");b.type="button";b.id="fidEnB";b.setAttribute("role","menuitem");b.textContent="Включить вход по Face ID";
+  b.onclick=function(ev){ev.stopPropagation();try{FR.contentWindow.uMenuClose()}catch(e){}fidEnroll(b)};
+  var out=m.querySelector("button.udanger");if(out)m.insertBefore(b,out);else m.appendChild(b)}
+function fidEnroll(b){if(!fidCanEnroll()||!FME)return;var r=FME;b.disabled=true;
   var uid=new TextEncoder().encode("crm:"+String(r.login).toLowerCase()).slice(0,64),p;
   try{p=navigator.credentials.create({publicKey:{rp:{name:"CRM",id:location.hostname},user:{id:uid,name:r.login,displayName:r.name||r.login},challenge:rnd(32),
     pubKeyCredParams:[{type:"public-key",alg:-7},{type:"public-key",alg:-257}],authenticatorSelection:{authenticatorAttachment:"platform",userVerification:"required",residentKey:"preferred"},timeout:60000,attestation:"none"}})}catch(e){p=Promise.reject(e)}
   p.then(function(c){if(!c||!c.rawId)throw new Error("no credential");
-    fidSet({cred:b64u(c.rawId),id:r.id,login:r.login,name:r.name,token:TOKEN||"",builtin:r.builtin||null});
-    fidDone=true;$("fidOT").textContent="Face ID подключён";$("fidOP").textContent="В следующий раз нажмите «Войти по Face ID» на экране входа. Вход по логину и паролю остаётся доступным.";
-    $("fidYes").textContent="Готово";$("fidYes").disabled=false;$("fidLater").style.display="none";fidUI()})
-   .catch(function(e){$("fidYes").disabled=false;var n=e&&e.name;
-    $("fidOE").textContent=n==="NotAllowedError"||n==="AbortError"?"Подключение отменено. Можно повторить или нажать «Позже».":"Не удалось подключить Face ID на этом устройстве. Вход по логину и паролю работает как обычно.";$("fidOE").classList.add("on")})};
+    fidSet({cred:b64u(c.rawId),id:r.id,login:r.login,name:r.name||"",token:TOKEN||"",builtin:r.builtin||null});
+    fidUI();status("ok","✓ Вход по Face ID включён на этом устройстве")})
+   .catch(function(e){b.disabled=false;var n=e&&e.name;
+    status("err",n==="NotAllowedError"||n==="AbortError"?"Face ID не подключён: подтверждение отменено. Можно включить ещё раз в меню пользователя.":"Не удалось подключить Face ID на этом устройстве. Вход по логину и паролю работает как обычно.")})}
 /* после успешного входа: обновить токен для Face ID (без повторного подключения) или предложить подключить */
 function fidAfter(r){var o=fidGet();
   if(o){if(String(o.login).toLowerCase()===String(r.login).toLowerCase()){o.token=r.token;o.id=r.id||o.id;o.name=r.name||o.name;if(r.builtin)o.builtin=r.builtin;fidSet(o)}}
-  else if(fidSup&&r.offer)fidOffer(r)}
+  }
 fidDetect().then(function(v){fidSup=v;fidUI();if(loginShown())fidCheck()});
 
 /* v71: «Выйти» при подключённом Face ID: можно заблокировать (токен остаётся, данные стираются) или выйти полностью (токен гасится на сервере) */
@@ -372,7 +376,7 @@ function afterLogin(r){
   if(resume){}
   else if(hasPend()&&prev&&prev!==me){if(confirm("На этом устройстве остались несохранённые изменения пользователя «"+prev+"». Если продолжить, они будут удалены. Продолжить?"))pre=wipeLocal();else{if(!r.fid)call("logout",r.token).catch(function(){});return Promise.resolve(false)}}
   else if(!hasPend())pre=wipeLocal();
-  return pre.then(function(){TOKEN=r.token;try{SS.setItem(TK,TOKEN)}catch(e){}LS.setItem(OK,me);
+  return pre.then(function(){TOKEN=r.token;try{SS.setItem(TK,TOKEN)}catch(e){}LS.setItem(OK,me);FME={login:r.login,id:r.id,name:r.name||"",builtin:r.builtin||null};
     idleLocked=false;try{LS.removeItem(IK)}catch(e){}lastPing=0;markActivity();fidAfter(r);
     if(r.builtin){appSrc=APP_HTML.split("@@BSALT@@").join(r.builtin.salt).split("@@BHASH@@").join(r.builtin.hash)}else appSrc=APP_HTML;
     if(resume)return resumeAfterRelogin();
@@ -383,7 +387,6 @@ $("lgF").onsubmit=function(ev){ev.preventDefault();var lg=$("lgL").value.trim(),
   call("login",lg,pw).then(function(r){$("lgB").textContent="Войти";
     if(!r||!r.ok){$("lgB").disabled=false;$("lgP").value="";var m={bad:"Неверный логин или пароль.",locked:"Слишком много неверных попыток. Этот логин заблокирован на 10 минут.",disabled:"Этот пользователь отключён. Обратитесь к администратору."}[r&&r.error]||"Не удалось войти.";
       if(r&&r.error==="bad"&&r.left&&r.left<=2)m+=" Осталось попыток: "+r.left+".";lgMsg("lgE",m);$("lgP").focus();return}
-    r.offer=fidSup&&$("fidOptW").style.display!=="none"&&$("fidOpt").checked;
     return afterLogin(r).then(function(ok){if(ok===false)$("lgB").disabled=false})
   }).catch(function(e){$("lgB").disabled=false;$("lgB").textContent="Войти";lgMsg("lgE","Нет связи с сервером. Повторите попытку. "+(e&&e.message?"("+e.message+")":""))})};
 /* сеанс истёк, тот же пользователь вошёл снова: окно приложения не пересоздаётся, неотправленное уходит */
